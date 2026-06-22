@@ -95,6 +95,9 @@
       <span id="esp-text">Mạch ESP32 Đang Tắt</span>
     </div>
     <div class="status-indicator" style="font-family: 'JetBrains Mono'; color: var(--text-muted);">
+      Thời gian phản hồi: <span id="ping-text" style="color: var(--success)">--ms</span>
+    </div>
+    <div class="status-indicator" style="font-family: 'JetBrains Mono'; color: var(--text-muted);">
       Socket.IO: <span id="sio-text" style="color: var(--primary)">Đang kết nối...</span>
     </div>
   </div>
@@ -175,6 +178,7 @@
 
   socket.on('initial_state', (data) => {
     updateConnStatus(data.connected);
+    if (data.ping !== undefined) updatePing(data.ping);
     Object.keys(data.pins).forEach(pin => {
       const el = document.getElementById(`v${pin}`);
       if (el) el.checked = data.pins[pin] === 1;
@@ -186,6 +190,10 @@
     updateConnStatus(data.status === 'connected');
   });
 
+  socket.on('ping_update', (data) => {
+    updatePing(data.time);
+  });
+
   socket.on('pin_update', (data) => {
     const el = document.getElementById(`v${data.pin}`);
     if (el) {
@@ -193,6 +201,15 @@
       log(`Nhận cập nhật V${data.pin} = ${data.val}`);
     }
   });
+
+  function updatePing(ms) {
+    const el = document.getElementById('ping-text');
+    if (!el) return;
+    el.innerText = ms + 'ms';
+    if (ms < 500) el.style.color = 'var(--success)';
+    else if (ms < 1500) el.style.color = '#eab308';
+    else el.style.color = 'var(--danger)';
+  }
 
   function updateConnStatus(isConnected) {
     const dot = document.getElementById('esp-dot');
