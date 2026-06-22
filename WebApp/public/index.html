@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Smart Door & LED - Dashboard</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #0f172a; --card: rgba(30, 41, 59, 0.7); --border: rgba(255, 255, 255, 0.1);
+      --primary: #38bdf8; --success: #10b981; --danger: #ef4444; --text: #f8fafc;
+      --text-muted: #94a3b8;
+    }
+    body {
+      font-family: 'Inter', sans-serif; background: var(--bg); color: var(--text);
+      min-height: 100vh; display: flex; justify-content: center; padding: 30px 20px;
+      background-image: radial-gradient(circle at top right, rgba(56, 189, 248, 0.1), transparent 40%),
+                        radial-gradient(circle at bottom left, rgba(16, 185, 129, 0.05), transparent 40%);
+    }
+    .container { max-width: 800px; width: 100%; }
+    .header { text-align: center; margin-bottom: 40px; }
+    .header h1 { font-size: 28px; font-weight: 800; color: var(--primary); letter-spacing: 1px; }
+    .header p { font-size: 14px; color: var(--text-muted); margin-top: 5px; font-family: 'JetBrains Mono', monospace; }
+    
+    .status-bar {
+      display: flex; justify-content: space-between; align-items: center;
+      background: var(--card); padding: 15px 25px; border-radius: 12px;
+      border: 1px solid var(--border); margin-bottom: 30px; backdrop-filter: blur(10px);
+    }
+    .status-indicator { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 14px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--danger); box-shadow: 0 0 10px var(--danger); transition: 0.3s; }
+    .dot.online { background: var(--success); box-shadow: 0 0 10px var(--success); }
+    
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+      padding: 25px; backdrop-filter: blur(10px);
+    }
+    .card h2 { font-size: 16px; color: var(--text-muted); margin-bottom: 20px; text-transform: uppercase; letter-spacing: 1px; }
+    
+    .control-row {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 12px 0; border-bottom: 1px solid rgba(255,255,255,0.05);
+    }
+    .control-row:last-child { border-bottom: none; }
+    .control-info { display: flex; flex-direction: column; }
+    .control-name { font-size: 16px; font-weight: 600; }
+    .control-pin { font-size: 12px; color: var(--text-muted); font-family: 'JetBrains Mono', monospace; }
+    
+    /* Toggle Switch */
+    .switch { position: relative; width: 50px; height: 28px; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute; cursor: pointer; inset: 0; background-color: #334155;
+      transition: .3s; border-radius: 28px; border: 1px solid var(--border);
+    }
+    .slider:before {
+      position: absolute; content: ""; height: 20px; width: 20px; left: 3px; bottom: 3px;
+      background-color: white; transition: .3s; border-radius: 50%;
+    }
+    input:checked + .slider { background-color: var(--success); border-color: var(--success); box-shadow: 0 0 10px rgba(16, 185, 129, 0.4); }
+    input:checked + .slider:before { transform: translateX(22px); }
+
+    .btn {
+      width: 100%; padding: 12px; border: none; border-radius: 10px; font-size: 14px; font-weight: 600;
+      color: white; cursor: pointer; transition: 0.3s; margin-top: 10px;
+    }
+    .btn-add { background: var(--primary); }
+    .btn-add:hover { background: #0284c7; }
+    .btn-remove { background: var(--danger); }
+    .btn-remove:hover { background: #dc2626; }
+
+    .log-box {
+      margin-top: 20px; background: #020617; border: 1px solid var(--border);
+      border-radius: 12px; padding: 15px; height: 150px; overflow-y: auto;
+      font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #cbd5e1;
+    }
+    .log-line { margin-bottom: 5px; border-bottom: 1px dashed rgba(255,255,255,0.05); padding-bottom: 3px; }
+    .log-time { color: var(--text-muted); margin-right: 10px; }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <div class="header">
+    <h1>SMART DOOR & LED</h1>
+    <p>Custom IoT System Server</p>
+  </div>
+
+  <div class="status-bar">
+    <div class="status-indicator">
+      <div class="dot" id="esp-dot"></div>
+      <span id="esp-text">Mạch ESP32 Đang Tắt</span>
+    </div>
+    <div class="status-indicator" style="font-family: 'JetBrains Mono'; color: var(--text-muted);">
+      Socket.IO: <span id="sio-text" style="color: var(--primary)">Đang kết nối...</span>
+    </div>
+  </div>
+
+  <div class="grid">
+    <!-- Điều khiển Đèn -->
+    <div class="card">
+      <h2>Hệ Thống Đèn</h2>
+      <div class="control-row">
+        <div class="control-info">
+          <span class="control-name">Đèn Phòng 1</span>
+          <span class="control-pin">Virtual Pin V0</span>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="v0" onchange="togglePin(0, this.checked)">
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div class="control-row">
+        <div class="control-info">
+          <span class="control-name">Đèn Phòng 2</span>
+          <span class="control-pin">Virtual Pin V1</span>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="v1" onchange="togglePin(1, this.checked)">
+          <span class="slider"></span>
+        </label>
+      </div>
+    </div>
+
+    <!-- Điều khiển Cửa & Vân tay -->
+    <div class="card">
+      <h2>Khóa & Vân Tay</h2>
+      <div class="control-row">
+        <div class="control-info">
+          <span class="control-name">Đóng/Mở Cửa</span>
+          <span class="control-pin">Virtual Pin V4</span>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="v4" onchange="togglePin(4, this.checked)">
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div style="margin-top: 15px;">
+        <button class="btn btn-add" onclick="triggerAction(2)">Đăng Ký Vân Tay Mới (V2)</button>
+        <button class="btn btn-remove" onclick="triggerAction(3)">Xóa Dữ Liệu Vân Tay (V3)</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="log-box" id="logger"></div>
+</div>
+
+<script>
+  const socket = io();
+  const logger = document.getElementById('logger');
+
+  function log(msg) {
+    const time = new Date().toLocaleTimeString();
+    const div = document.createElement('div');
+    div.className = 'log-line';
+    div.innerHTML = `<span class="log-time">[${time}]</span> ${msg}`;
+    logger.prepend(div);
+  }
+
+  // Socket.IO Events
+  socket.on('connect', () => {
+    document.getElementById('sio-text').innerText = 'Online';
+    document.getElementById('sio-text').style.color = 'var(--success)';
+    log('Đã kết nối với Web Server.');
+  });
+
+  socket.on('disconnect', () => {
+    document.getElementById('sio-text').innerText = 'Offline';
+    document.getElementById('sio-text').style.color = 'var(--danger)';
+    log('Mất kết nối với Web Server!');
+  });
+
+  socket.on('initial_state', (data) => {
+    updateConnStatus(data.connected);
+    Object.keys(data.pins).forEach(pin => {
+      const el = document.getElementById(`v${pin}`);
+      if (el) el.checked = data.pins[pin] === 1;
+    });
+    log('Đã đồng bộ trạng thái thiết bị.');
+  });
+
+  socket.on('IOT_status', (data) => {
+    updateConnStatus(data.status === 'connected');
+  });
+
+  socket.on('pin_update', (data) => {
+    const el = document.getElementById(`v${data.pin}`);
+    if (el) {
+      el.checked = data.val === 1;
+      log(`Nhận cập nhật V${data.pin} = ${data.val}`);
+    }
+  });
+
+  function updateConnStatus(isConnected) {
+    const dot = document.getElementById('esp-dot');
+    const txt = document.getElementById('esp-text');
+    if (isConnected) {
+      dot.className = 'dot online';
+      txt.innerText = 'ESP32 Trực Tuyến';
+    } else {
+      dot.className = 'dot';
+      txt.innerText = 'Mất kết nối ESP32';
+    }
+  }
+
+  // REST API Actions
+  function togglePin(pin, state) {
+    const val = state ? 1 : 0;
+    fetch(`/api/pins/${pin}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ val })
+    }).then(() => log(`Gửi lệnh V${pin} = ${val}`));
+  }
+
+  function triggerAction(pin) {
+    fetch(`/api/pins/${pin}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ val: 1 })
+    }).then(() => log(`Đã kích hoạt lệnh V${pin}`));
+  }
+</script>
+
+</body>
+</html>
